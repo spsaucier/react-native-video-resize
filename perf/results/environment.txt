@@ -1,0 +1,15 @@
+2026-12-22T20:01:52Z
+PRETTY_NAME="Debian GNU/Linux 13 (trixie)"
+Linux 6.12.115+ x86_64
+CPU(s):                                  8
+Model name:                              Intel(R) Xeon(R) Processor
+Thread(s) per core:                      1
+Core(s) per socket:                      8
+Hypervisor vendor:                       KVM
+MemTotal:       16386408 kB
+ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers
+node v24.24.0
+  Hermes release version: 0.12.0
+  HBC bytecode version: 89
+ 15:01:52 up 2 days, 18:10,  0 users,  load average: 6.21, 5.60, 14.09
+ 15:06:09 up 2 days, 18:14,  0 users,  load average: 9.10, 8.50, 13.31

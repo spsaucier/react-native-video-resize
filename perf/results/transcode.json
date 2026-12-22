@@ -1,0 +1,824 @@
+{
+ "frameBudgetMs": 16.666666666666668,
+ "warmup": 1,
+ "clips": [
+  {
+   "name": "1080p-h264",
+   "path": "1080p-h264.mp4",
+   "w": 1920,
+   "h": 1080,
+   "outW": 640,
+   "outH": 360,
+   "fps": 30
+  },
+  {
+   "name": "2160p-hevc",
+   "path": "2160p-hevc.mp4",
+   "w": 3840,
+   "h": 2160,
+   "outW": 1280,
+   "outH": 720,
+   "fps": 30
+  }
+ ],
+ "results": [
+  {
+   "clip": "1080p-h264",
+   "mode": "nativeOffThread",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1186.82,
+    "jsBusyMs": 19.51,
+    "longestStallMs": 8.17,
+    "missedFrames": 0,
+    "progressEvents": 11,
+    "loadavg1": 11.84
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 640,
+     "height": 360,
+     "nb_read_frames": "120"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "188"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 700.0421270000006,
+     "jsBusyMs": 12.545515975340095,
+     "longestStallMs": 9.431855999991967,
+     "missedFrames": 0,
+     "progressEvents": 7,
+     "loadavg1": 7.53
+    },
+    {
+     "wallMs": 1349.1173230000059,
+     "jsBusyMs": 16.646641995208483,
+     "longestStallMs": 29.03209433340089,
+     "missedFrames": 1,
+     "progressEvents": 11,
+     "loadavg1": 7.71
+    },
+    {
+     "wallMs": 1239.621834999998,
+     "jsBusyMs": 32.17199599572268,
+     "longestStallMs": 8.174526333350514,
+     "missedFrames": 0,
+     "progressEvents": 11,
+     "loadavg1": 9.98
+    },
+    {
+     "wallMs": 1186.8241240000061,
+     "jsBusyMs": 19.50565599568654,
+     "longestStallMs": 14.912839000018721,
+     "missedFrames": 0,
+     "progressEvents": 12,
+     "loadavg1": 10.6
+    },
+    {
+     "wallMs": 1140.6450039999982,
+     "jsBusyMs": 25.835942013516615,
+     "longestStallMs": 16.564119000016944,
+     "missedFrames": 0,
+     "progressEvents": 11,
+     "loadavg1": 11.84
+    },
+    {
+     "wallMs": 1062.442102000001,
+     "jsBusyMs": 11.79106198810041,
+     "longestStallMs": 2.1796663334826007,
+     "missedFrames": 0,
+     "progressEvents": 12,
+     "loadavg1": 11.84
+    },
+    {
+     "wallMs": 1336.3439260000014,
+     "jsBusyMs": 22.55667901794368,
+     "longestStallMs": 4.17125199988368,
+     "missedFrames": 0,
+     "progressEvents": 13,
+     "loadavg1": 13.22
+    },
+    {
+     "wallMs": 1266.177429999996,
+     "jsBusyMs": 12.650767992308829,
+     "longestStallMs": 3.634769666547072,
+     "missedFrames": 0,
+     "progressEvents": 12,
+     "loadavg1": 13.22
+    },
+    {
+     "wallMs": 1172.5309410000045,
+     "jsBusyMs": 26.22940400110383,
+     "longestStallMs": 5.240409666395863,
+     "missedFrames": 0,
+     "progressEvents": 11,
+     "loadavg1": 12.96
+    }
+   ]
+  },
+  {
+   "clip": "1080p-h264",
+   "mode": "nativeOnThread",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1146.41,
+    "jsBusyMs": 1146.43,
+    "longestStallMs": 1130.83,
+    "missedFrames": 67,
+    "loadavg1": 11.84
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 640,
+     "height": 360,
+     "nb_read_frames": "120"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "188"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 768.3384889999998,
+     "jsBusyMs": 768.3808899819851,
+     "longestStallMs": 768.260277000003,
+     "missedFrames": 46,
+     "loadavg1": 7.63
+    },
+    {
+     "wallMs": 1426.1455199999982,
+     "jsBusyMs": 1426.1846430003643,
+     "longestStallMs": 1426.4949490000145,
+     "missedFrames": 85,
+     "loadavg1": 8.85
+    },
+    {
+     "wallMs": 1165.1328639999992,
+     "jsBusyMs": 1165.161855995655,
+     "longestStallMs": 1148.9898873333514,
+     "missedFrames": 68,
+     "loadavg1": 9.98
+    },
+    {
+     "wallMs": 1146.4121519999971,
+     "jsBusyMs": 1146.4299989938736,
+     "longestStallMs": 1130.825260333353,
+     "missedFrames": 67,
+     "loadavg1": 10.22
+    },
+    {
+     "wallMs": 1070.6947660000005,
+     "jsBusyMs": 1070.716244995594,
+     "longestStallMs": 1070.7014620000118,
+     "missedFrames": 64,
+     "loadavg1": 11.84
+    },
+    {
+     "wallMs": 1015.3913810000013,
+     "jsBusyMs": 1015.4204879999161,
+     "longestStallMs": 1015.0106440000163,
+     "missedFrames": 60,
+     "loadavg1": 11.84
+    },
+    {
+     "wallMs": 1093.127815999993,
+     "jsBusyMs": 1093.1449150145054,
+     "longestStallMs": 1077.2765633333038,
+     "missedFrames": 64,
+     "loadavg1": 11.93
+    },
+    {
+     "wallMs": 1283.0676930000045,
+     "jsBusyMs": 1283.1021650135517,
+     "longestStallMs": 1283.2233089999645,
+     "missedFrames": 76,
+     "loadavg1": 13.22
+    },
+    {
+     "wallMs": 1301.2000820000103,
+     "jsBusyMs": 1301.2207129895687,
+     "longestStallMs": 1301.013656999974,
+     "missedFrames": 78,
+     "loadavg1": 12.96
+    }
+   ]
+  },
+  {
+   "clip": "1080p-h264",
+   "mode": "jsOnThread",
+   "iterations": 3,
+   "medians": {
+    "wallMs": 3746.93,
+    "jsBusyMs": 3259,
+    "longestStallMs": 55.59,
+    "missedFrames": 59,
+    "kernelMedianMs": 20.33,
+    "kernelMaxMs": 67.26,
+    "frames": 120,
+    "bytesIntoJs": 373248000,
+    "progressEvents": 120,
+    "loadavg1": 7.58
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 640,
+     "height": 360,
+     "nb_read_frames": "120"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "188"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 3746.927638000001,
+     "jsBusyMs": 3259.000806990549,
+     "longestStallMs": 55.59376933335261,
+     "missedFrames": 59,
+     "kernelMedianMs": 19.835947999999917,
+     "kernelMaxMs": 67.25611000000026,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 7.58
+    },
+    {
+     "wallMs": 3693.350323999999,
+     "jsBusyMs": 3169.003170986598,
+     "longestStallMs": 47.341764999961015,
+     "missedFrames": 46,
+     "kernelMedianMs": 20.328142000000298,
+     "kernelMaxMs": 52.045507999999245,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 7.25
+    },
+    {
+     "wallMs": 6014.0956279999955,
+     "jsBusyMs": 4989.452493989957,
+     "longestStallMs": 99.68869733344764,
+     "missedFrames": 151,
+     "kernelMedianMs": 35.203740000000835,
+     "kernelMaxMs": 106.68885299999965,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 10.22
+    }
+   ]
+  },
+  {
+   "clip": "1080p-h264",
+   "mode": "jsOffThread",
+   "iterations": 3,
+   "medians": {
+    "wallMs": 4310.05,
+    "jsBusyMs": 35.48,
+    "longestStallMs": 5.98,
+    "missedFrames": 0,
+    "kernelMedianMs": 21.79,
+    "kernelMaxMs": 69.46,
+    "frames": 120,
+    "bytesIntoJs": 373248000,
+    "progressEvents": 120,
+    "loadavg1": 7.71
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 640,
+     "height": 360,
+     "nb_read_frames": "120"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "188"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 3811.6765290000003,
+     "jsBusyMs": 19.785128000279656,
+     "longestStallMs": 3.226297333094408,
+     "missedFrames": 0,
+     "kernelMedianMs": 20.18302600000061,
+     "kernelMaxMs": 69.46062800000072,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 7.53
+    },
+    {
+     "wallMs": 4310.047627,
+     "jsBusyMs": 35.483746001271356,
+     "longestStallMs": 5.979470333026256,
+     "missedFrames": 0,
+     "kernelMedianMs": 21.790052000000287,
+     "kernelMaxMs": 67.83642300000065,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 7.71
+    },
+    {
+     "wallMs": 5434.136415000001,
+     "jsBusyMs": 60.39958099130308,
+     "longestStallMs": 14.983507667020604,
+     "missedFrames": 0,
+     "kernelMedianMs": 27.740977999997995,
+     "kernelMaxMs": 120.04649299999437,
+     "frames": 120,
+     "bytesIntoJs": 373248000,
+     "progressEvents": 120,
+     "loadavg1": 9.11
+    }
+   ]
+  },
+  {
+   "clip": "1080p-h264",
+   "mode": "idle",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1000.37,
+    "jsBusyMs": 2.32,
+    "longestStallMs": 3.61,
+    "missedFrames": 0,
+    "loadavg1": 10.6
+   },
+   "samples": [
+    {
+     "wallMs": 1000.370670999997,
+     "jsBusyMs": 4.973435990219514,
+     "longestStallMs": 1.5067146666333429,
+     "missedFrames": 0,
+     "loadavg1": 7.53
+    },
+    {
+     "wallMs": 1002.8304419999986,
+     "jsBusyMs": 2.6570570021140156,
+     "longestStallMs": 2.6248340000092867,
+     "missedFrames": 0,
+     "loadavg1": 7.71
+    },
+    {
+     "wallMs": 999.892147999999,
+     "jsBusyMs": 2.684256016735162,
+     "longestStallMs": 3.6149910000385717,
+     "missedFrames": 0,
+     "loadavg1": 9.11
+    },
+    {
+     "wallMs": 999.9836409999989,
+     "jsBusyMs": 2.3189040037759696,
+     "longestStallMs": 5.982701333457953,
+     "missedFrames": 0,
+     "loadavg1": 10.6
+    },
+    {
+     "wallMs": 1000.6434509999963,
+     "jsBusyMs": 1.9684030038188212,
+     "longestStallMs": 3.9908986666996498,
+     "missedFrames": 0,
+     "loadavg1": 10.6
+    },
+    {
+     "wallMs": 999.7025720000092,
+     "jsBusyMs": 1.97165099758422,
+     "longestStallMs": 0.40111633323249407,
+     "missedFrames": 0,
+     "loadavg1": 11.93
+    },
+    {
+     "wallMs": 1000.4713659999979,
+     "jsBusyMs": 2.2081940091375145,
+     "longestStallMs": 1.8294046665396309,
+     "missedFrames": 0,
+     "loadavg1": 11.93
+    },
+    {
+     "wallMs": 1000.3444540000055,
+     "jsBusyMs": 2.1612999800636317,
+     "longestStallMs": 4.331979999915347,
+     "missedFrames": 0,
+     "loadavg1": 13.22
+    },
+    {
+     "wallMs": 1000.561910000004,
+     "jsBusyMs": 2.3879419889490237,
+     "longestStallMs": 4.541001666453667,
+     "missedFrames": 0,
+     "loadavg1": 12.96
+    }
+   ]
+  },
+  {
+   "clip": "2160p-hevc",
+   "mode": "nativeOffThread",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1308.08,
+    "jsBusyMs": 16.22,
+    "longestStallMs": 10.55,
+    "missedFrames": 0,
+    "progressEvents": 15,
+    "loadavg1": 8.68
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 1280,
+     "height": 720,
+     "nb_read_frames": "60"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "94"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 1370.1337980000244,
+     "jsBusyMs": 34.199227997349226,
+     "longestStallMs": 18.61841600004118,
+     "missedFrames": 1,
+     "progressEvents": 15,
+     "loadavg1": 13.09
+    },
+    {
+     "wallMs": 1196.4161480000184,
+     "jsBusyMs": 22.1161789947364,
+     "longestStallMs": 3.685639667324722,
+     "missedFrames": 0,
+     "progressEvents": 13,
+     "loadavg1": 10.37
+    },
+    {
+     "wallMs": 1345.2396179999923,
+     "jsBusyMs": 16.219000001146924,
+     "longestStallMs": 13.03131500078598,
+     "missedFrames": 0,
+     "progressEvents": 15,
+     "loadavg1": 9.64
+    },
+    {
+     "wallMs": 1309.282349999994,
+     "jsBusyMs": 19.2564850008348,
+     "longestStallMs": 4.9177976673527155,
+     "missedFrames": 0,
+     "progressEvents": 15,
+     "loadavg1": 8.68
+    },
+    {
+     "wallMs": 1253.464903999993,
+     "jsBusyMs": 14.072577985964017,
+     "longestStallMs": 9.538902000058442,
+     "missedFrames": 0,
+     "progressEvents": 15,
+     "loadavg1": 8.68
+    },
+    {
+     "wallMs": 1483.5390250000055,
+     "jsBusyMs": 15.485234991327161,
+     "longestStallMs": 9.638292000076035,
+     "missedFrames": 0,
+     "progressEvents": 18,
+     "loadavg1": 8.3
+    },
+    {
+     "wallMs": 1252.6235670000024,
+     "jsBusyMs": 21.786019015562488,
+     "longestStallMs": 15.08301800006302,
+     "missedFrames": 0,
+     "progressEvents": 13,
+     "loadavg1": 8.04
+    },
+    {
+     "wallMs": 1195.668724999996,
+     "jsBusyMs": 15.35990999423666,
+     "longestStallMs": 10.705427000037162,
+     "missedFrames": 0,
+     "progressEvents": 13,
+     "loadavg1": 7.63
+    },
+    {
+     "wallMs": 1308.0816369999957,
+     "jsBusyMs": 16.1667279934627,
+     "longestStallMs": 10.548196000076132,
+     "missedFrames": 0,
+     "progressEvents": 14,
+     "loadavg1": 9.1
+    }
+   ]
+  },
+  {
+   "clip": "2160p-hevc",
+   "mode": "nativeOnThread",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1289.81,
+    "jsBusyMs": 1289.83,
+    "longestStallMs": 1289.65,
+    "missedFrames": 77,
+    "loadavg1": 8.68
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 1280,
+     "height": 720,
+     "nb_read_frames": "60"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "94"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 2241.5778290000017,
+     "jsBusyMs": 2241.6067399978638,
+     "longestStallMs": 2241.6512269999803,
+     "missedFrames": 134,
+     "loadavg1": 16.29
+    },
+    {
+     "wallMs": 1199.4383959999832,
+     "jsBusyMs": 1199.4623569846153,
+     "longestStallMs": 1183.4818463334232,
+     "missedFrames": 71,
+     "loadavg1": 10.37
+    },
+    {
+     "wallMs": 1574.472603000002,
+     "jsBusyMs": 1574.49481600523,
+     "longestStallMs": 1558.7213083333918,
+     "missedFrames": 93,
+     "loadavg1": 9.11
+    },
+    {
+     "wallMs": 1289.8104119999916,
+     "jsBusyMs": 1289.8344320058823,
+     "longestStallMs": 1289.645833000075,
+     "missedFrames": 77,
+     "loadavg1": 8.56
+    },
+    {
+     "wallMs": 1230.0528389999818,
+     "jsBusyMs": 1230.0870250165462,
+     "longestStallMs": 1229.8276290000358,
+     "missedFrames": 73,
+     "loadavg1": 8.68
+    },
+    {
+     "wallMs": 1334.52947400001,
+     "jsBusyMs": 1334.5533279776573,
+     "longestStallMs": 1334.3830880000605,
+     "missedFrames": 80,
+     "loadavg1": 8.3
+    },
+    {
+     "wallMs": 1237.2830149999936,
+     "jsBusyMs": 1237.308297008276,
+     "longestStallMs": 1221.4863193334022,
+     "missedFrames": 73,
+     "loadavg1": 8.04
+    },
+    {
+     "wallMs": 1279.455238000024,
+     "jsBusyMs": 1279.4865040183067,
+     "longestStallMs": 1265.5958223334164,
+     "missedFrames": 75,
+     "loadavg1": 7.63
+    },
+    {
+     "wallMs": 1656.763616000011,
+     "jsBusyMs": 1656.7888710200787,
+     "longestStallMs": 1656.5531310000515,
+     "missedFrames": 99,
+     "loadavg1": 9.1
+    }
+   ]
+  },
+  {
+   "clip": "2160p-hevc",
+   "mode": "jsOnThread",
+   "iterations": 3,
+   "medians": {
+    "wallMs": 8643.34,
+    "jsBusyMs": 8023.37,
+    "longestStallMs": 190.96,
+    "missedFrames": 394,
+    "kernelMedianMs": 118.7,
+    "kernelMaxMs": 198.8,
+    "frames": 60,
+    "bytesIntoJs": 746496000,
+    "progressEvents": 60,
+    "loadavg1": 11.46
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 1280,
+     "height": 720,
+     "nb_read_frames": "60"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "94"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 9816.604749999999,
+     "jsBusyMs": 8778.612301009416,
+     "longestStallMs": 541.1828556663531,
+     "missedFrames": 440,
+     "kernelMedianMs": 118.69712300000538,
+     "kernelMaxMs": 543.5217030000058,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 14.46
+    },
+    {
+     "wallMs": 8549.451746999985,
+     "jsBusyMs": 7952.944663990682,
+     "longestStallMs": 188.09725800037268,
+     "missedFrames": 394,
+     "kernelMedianMs": 118.02718900000036,
+     "kernelMaxMs": 196.7003600000171,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 11.46
+    },
+    {
+     "wallMs": 8643.340628999984,
+     "jsBusyMs": 8023.366857011613,
+     "longestStallMs": 190.96228600034374,
+     "missedFrames": 393,
+     "kernelMedianMs": 119.21537700000044,
+     "kernelMaxMs": 198.799794999999,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 8.56
+    }
+   ]
+  },
+  {
+   "clip": "2160p-hevc",
+   "mode": "jsOffThread",
+   "iterations": 3,
+   "medians": {
+    "wallMs": 9211.65,
+    "jsBusyMs": 36.59,
+    "longestStallMs": 7.04,
+    "missedFrames": 0,
+    "kernelMedianMs": 129.95,
+    "kernelMaxMs": 217.77,
+    "frames": 60,
+    "bytesIntoJs": 746496000,
+    "progressEvents": 60,
+    "loadavg1": 10.32
+   },
+   "outputProbe": [
+    {
+     "codec_name": "h264",
+     "width": 1280,
+     "height": 720,
+     "nb_read_frames": "60"
+    },
+    {
+     "codec_name": "aac",
+     "nb_read_frames": "94"
+    }
+   ],
+   "samples": [
+    {
+     "wallMs": 9211.652595999985,
+     "jsBusyMs": 36.59498499898473,
+     "longestStallMs": 9.688984999753302,
+     "missedFrames": 0,
+     "kernelMedianMs": 129.02211699998588,
+     "kernelMaxMs": 217.77272300000186,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 13.09
+    },
+    {
+     "wallMs": 9043.460545000009,
+     "jsBusyMs": 37.19411898906401,
+     "longestStallMs": 7.04289933849941,
+     "missedFrames": 0,
+     "kernelMedianMs": 130.64946800000325,
+     "kernelMaxMs": 211.68390099998214,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 10.32
+    },
+    {
+     "wallMs": 9249.088220000005,
+     "jsBusyMs": 29.78755801630905,
+     "longestStallMs": 5.553594333905494,
+     "missedFrames": 0,
+     "kernelMedianMs": 129.94823599999654,
+     "kernelMaxMs": 230.51820200000657,
+     "frames": 60,
+     "bytesIntoJs": 746496000,
+     "progressEvents": 60,
+     "loadavg1": 9.64
+    }
+   ]
+  },
+  {
+   "clip": "2160p-hevc",
+   "mode": "idle",
+   "iterations": 9,
+   "medians": {
+    "wallMs": 1000.46,
+    "jsBusyMs": 2.39,
+    "longestStallMs": 0.69,
+    "missedFrames": 0,
+    "loadavg1": 8.68
+   },
+   "samples": [
+    {
+     "wallMs": 1000.4618009999976,
+     "jsBusyMs": 2.5847909909352893,
+     "longestStallMs": 0.17923366703325883,
+     "missedFrames": 0,
+     "loadavg1": 13.09
+    },
+    {
+     "wallMs": 1000.2511449999874,
+     "jsBusyMs": 2.142751007442712,
+     "longestStallMs": 5.172636667033657,
+     "missedFrames": 0,
+     "loadavg1": 10.32
+    },
+    {
+     "wallMs": 1000.0277379999752,
+     "jsBusyMs": 2.392105986524257,
+     "longestStallMs": 0.7007633338798769,
+     "missedFrames": 0,
+     "loadavg1": 9.64
+    },
+    {
+     "wallMs": 999.6399570000067,
+     "jsBusyMs": 2.2862249738536775,
+     "longestStallMs": 0.0911456667818129,
+     "missedFrames": 0,
+     "loadavg1": 8.56
+    },
+    {
+     "wallMs": 1000.5554669999983,
+     "jsBusyMs": 1.8980670030723559,
+     "longestStallMs": 0.09367800020845607,
+     "missedFrames": 0,
+     "loadavg1": 8.68
+    },
+    {
+     "wallMs": 1000.4955450000125,
+     "jsBusyMs": 2.3878909942141036,
+     "longestStallMs": 2.5859853335423395,
+     "missedFrames": 0,
+     "loadavg1": 8.3
+    },
+    {
+     "wallMs": 1000.9236979999987,
+     "jsBusyMs": 2.2120279881055467,
+     "longestStallMs": 1.58174033369869,
+     "missedFrames": 0,
+     "loadavg1": 8.04
+    },
+    {
+     "wallMs": 1000.7671669999836,
+     "jsBusyMs": 2.6891429974202765,
+     "longestStallMs": 0.09491133355186321,
+     "missedFrames": 0,
+     "loadavg1": 7.63
+    },
+    {
+     "wallMs": 1000.0345830000006,
+     "jsBusyMs": 2.3923610132478643,
+     "longestStallMs": 0.689235333527904,
+     "missedFrames": 0,
+     "loadavg1": 9.1
+    }
+   ]
+  }
+ ]
+}

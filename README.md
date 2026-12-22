@@ -72,6 +72,19 @@ AAC audio is copied into MP4 and HEVC output when the source audio is already AA
 
 The caller owns the output file and should delete it when it is no longer needed.
 
+## Performance
+
+The benefit of running off-thread is responsiveness, not a faster codec. The JS thread stays free for touches, state updates and animations while the video is processed, and decoded frames never pass through JavaScript.
+
+This is a Linux host comparison of the same ffmpeg transcode called both ways (1080p H.264, 4 s, to 640x360, median of 9 runs):
+
+| | Total time | JS thread busy | Missed 60 Hz frames |
+| --- | ---: | ---: | ---: |
+| Off-thread | 1187 ms | 20 ms | 0 |
+| Synchronous, on the JS thread | 1146 ms | 1146 ms | 67 |
+
+Node's main thread stands in for the JS thread here. These are not iOS or Android timings, and no device was measured. See [docs/performance.md](./docs/performance.md) for the method, 4K and per-frame JavaScript results, limits, and how to measure on a device.
+
 ## Behavior and limits
 
 - `quality` maps to an average encoder bitrate between 200 kbps and 20 Mbps, based on output size and frame rate.

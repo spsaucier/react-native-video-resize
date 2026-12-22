@@ -6,10 +6,10 @@ Off-thread video resize and convert for React Native. This package sits beside [
 
 ## Install
 
-This repository is private until you decide to publish it. `VideoResize.podspec` uses `example.invalid` for `homepage` and `source`; replace those with the public repository URL before any CocoaPods publish. From an app:
+The source repository is [https://github.com/spsaucier/react-native-video-resize](https://github.com/spsaucier/react-native-video-resize). From an app:
 
 ```sh
-yarn add /path/to/react-native-video-resize
+yarn add git+https://github.com/spsaucier/react-native-video-resize.git
 cd ios && pod install
 ```
 

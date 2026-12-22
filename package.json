@@ -46,6 +46,14 @@
   ],
   "author": "Stephen Saucier (https://github.com/spsaucier)",
   "license": "MIT",
+  "homepage": "https://github.com/spsaucier/react-native-video-resize",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/spsaucier/react-native-video-resize.git"
+  },
+  "bugs": {
+    "url": "https://github.com/spsaucier/react-native-video-resize/issues"
+  },
   "peerDependencies": {
     "react": "*",
     "react-native": ">=0.76.0"

@@ -8,8 +8,10 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
+import android.net.Uri
 import android.os.SystemClock
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -42,7 +44,7 @@ internal class ResizeEngine(private val context: Context) {
     val source = File(sourcePath)
     if (!source.exists()) throw ResizeException("FILE_NOT_FOUND")
     if (!source.isFile) throw ResizeException("INVALID_PATH")
-    if (!encoderAvailable(outFormat)) throw ResizeException("UNSUPPORTED_FORMAT")
+    if (findEncoder(videoMimeFor(outFormat)) == null) throw ResizeException("UNSUPPORTED_FORMAT")
 
     val probe = probe(sourcePath)
     val swap = probe.rotation == 90 || probe.rotation == 270
@@ -56,18 +58,16 @@ internal class ResizeEngine(private val context: Context) {
       return ResizeOutcome(path, displayW, displayH, "unchanged")
     }
 
-    val outW = evenFloor(displayW * min(1.0, min(maxW.toDouble() / displayW, maxH.toDouble() / displayH)))
-    val outH = evenFloor(displayH * min(1.0, min(maxW.toDouble() / displayW, maxH.toDouble() / displayH)))
+    val scale = min(1.0, min(maxW.toDouble() / displayW, maxH.toDouble() / displayH))
+    val outW = evenFloor(displayW * scale)
+    val outH = evenFloor(displayH * scale)
     val status = if (outW != displayW || outH != displayH) "resized" else "converted"
     val outFile = uniqueOutput(outFormat)
     try {
       transcode(sourcePath, probe, outW, outH, outFormat, qualityInt, outFile, onProgress)
-    } catch (error: ResizeException) {
+    } catch (error: Throwable) {
       outFile.delete()
-      throw error
-    } catch (_: Exception) {
-      outFile.delete()
-      throw ResizeException("ENCODE_FAILED")
+      throw if (error is ResizeException) error else ResizeException("ENCODE_FAILED", error)
     }
     if (!outFile.isFile || outFile.length() <= 0L) {
       outFile.delete()
@@ -93,9 +93,9 @@ internal class ResizeEngine(private val context: Context) {
   private data class Sample(val data: ByteBuffer, val info: MediaCodec.BufferInfo)
 
   private fun probe(path: String): Probe {
-    val container = sniffContainer(path)
     val extractor = MediaExtractor()
     try {
+      val container = sniffContainer(path)
       extractor.setDataSource(path)
       var videoIndex = -1
       var hasAudio = false
@@ -110,7 +110,7 @@ internal class ResizeEngine(private val context: Context) {
       val kind = when {
         mime == MediaFormat.MIMETYPE_VIDEO_AVC && container == "mp4" -> "h264"
         mime == MediaFormat.MIMETYPE_VIDEO_HEVC && container == "mp4" -> "hevc"
-        mime == "video/x-vnd.on2.vp9" && container == "webm" -> "vp9"
+        mime == MediaFormat.MIMETYPE_VIDEO_VP9 && container == "webm" -> "vp9"
         else -> throw ResizeException("UNSUPPORTED_FORMAT")
       }
       val width = video.getInteger(MediaFormat.KEY_WIDTH)
@@ -122,8 +122,8 @@ internal class ResizeEngine(private val context: Context) {
       return Probe(kind, width, height, snapRotation(rotationRaw), mime, duration, fps, hasAudio)
     } catch (error: ResizeException) {
       throw error
-    } catch (_: Exception) {
-      throw ResizeException("UNSUPPORTED_FORMAT")
+    } catch (error: Exception) {
+      throw ResizeException("UNSUPPORTED_FORMAT", error)
     } finally {
       extractor.release()
     }
@@ -149,32 +149,37 @@ internal class ResizeEngine(private val context: Context) {
       val videoTrack = firstTrack(videoExtractor, "video/") ?: throw ResizeException("UNSUPPORTED_FORMAT")
       videoExtractor.selectTrack(videoTrack)
 
-      decoder = MediaCodec.createDecoderByType(probe.videoMime)
+      val sourceFormat = videoExtractor.getTrackFormat(videoTrack)
+      decoder = createDecoder(probe.videoMime)
       val decoderFormat = videoExtractor.getTrackFormat(videoTrack)
       decoderFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
       try {
         decoder.configure(decoderFormat, null, null, 0)
-      } catch (_: Exception) {
-        decoder.configure(videoExtractor.getTrackFormat(videoTrack), null, null, 0)
+      } catch (ignored: Exception) {
+        // A failed configure() leaves the codec in the error state until it is reset.
+        decoder.reset()
+        decoder.configure(sourceFormat, null, null, 0)
       }
       decoder.start()
-      var decoderOutput = decoder.outputFormat
-      var fullRange = isFullRange(decoderOutput)
 
-      val encoderMime = when (outFormat) {
-        "hevc" -> MediaFormat.MIMETYPE_VIDEO_HEVC
-        "webm" -> "video/x-vnd.on2.vp9"
-        else -> MediaFormat.MIMETYPE_VIDEO_AVC
-      }
-      val encoderName = findEncoder(encoderMime) ?: throw ResizeException("UNSUPPORTED_FORMAT")
+      val encoderMime = videoMimeFor(outFormat)
+      val encoderName = findEncoder(encoderMime, outW, outH) ?: throw ResizeException("UNSUPPORTED_FORMAT")
       encoder = MediaCodec.createByCodecName(encoderName)
       val color = pickColorFormat(encoder.codecInfo, encoderMime)
-      val encodeFormat = MediaFormat.createVideoFormat(encoderMime, outW, outH)
-      encodeFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT, color.format)
-      encodeFormat.setInteger(MediaFormat.KEY_BIT_RATE, bitrate(outW, outH, quality, outFormat, probe.frameRate))
-      encodeFormat.setInteger(MediaFormat.KEY_FRAME_RATE, probe.frameRate)
-      encodeFormat.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-      encoder.configure(encodeFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      fun encodeFormat(): MediaFormat {
+        val format = MediaFormat.createVideoFormat(encoderMime, outW, outH)
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, color.format)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate(outW, outH, quality, outFormat, probe.frameRate))
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, probe.frameRate)
+        format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+        return format
+      }
+      try {
+        encoder.configure(withSourceColor(encodeFormat(), sourceFormat), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      } catch (ignored: Exception) {
+        encoder.reset()
+        encoder.configure(encodeFormat(), null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      }
       encoder.start()
 
       val muxerFormat = if (outFormat == "webm") {
@@ -182,9 +187,15 @@ internal class ResizeEngine(private val context: Context) {
       } else {
         MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
       }
-      muxer = MediaMuxer(outFile.absolutePath, muxerFormat)
+      muxer = try {
+        MediaMuxer(outFile.absolutePath, muxerFormat)
+      } catch (error: IOException) {
+        throw ResizeException("WRITE_FAILED", error)
+      }
       if (probe.hasAudio) {
-        audio = AudioPipe(path, outFormat)
+        // Assigned before open() so the finally block releases it if open() throws.
+        audio = AudioPipe(outFormat)
+        audio.open(path)
       }
 
       val expected = estimateFrames(probe)
@@ -204,14 +215,17 @@ internal class ResizeEngine(private val context: Context) {
       var decoderEos = false
       var encoderEosQueued = false
       val info = MediaCodec.BufferInfo()
-      var lastProgressAt = SystemClock.elapsedRealtime()
+      var lastVideoPts = 0L
+      var lastProgressAt = SystemClock.uptimeMillis()
 
       fun maybeStartMuxer() {
         if (muxerStarted) return
         val readyVideo = videoFormat ?: return
-        if (audio != null && audio!!.outputFormat == null) return
+        // An audio track that ends without producing a format has no samples; write video only.
+        val readyAudio = audio?.outputFormat
+        if (readyAudio == null && audio?.done == false) return
         videoTrackOut = muxer!!.addTrack(readyVideo)
-        if (audio != null) audioTrackOut = muxer!!.addTrack(audio!!.outputFormat!!)
+        if (readyAudio != null) audioTrackOut = muxer!!.addTrack(readyAudio)
         muxer!!.start()
         muxerStarted = true
         for (sample in pendingVideo) muxer!!.writeSampleData(videoTrackOut, sample.data, sample.info)
@@ -221,11 +235,31 @@ internal class ResizeEngine(private val context: Context) {
       }
 
       fun writeVideo(sample: Sample) {
+        lastVideoPts = max(lastVideoPts, sample.info.presentationTimeUs)
         if (muxerStarted) muxer!!.writeSampleData(videoTrackOut, sample.data, sample.info) else pendingVideo.add(sample)
       }
 
       fun writeAudio(sample: Sample) {
         if (muxerStarted) muxer!!.writeSampleData(audioTrackOut, sample.data, sample.info) else pendingAudio.add(sample)
+      }
+
+      fun pumpAudio(): Boolean {
+        val pipe = audio ?: return false
+        if (pipe.done) return false
+        val progressed = pipe.pump { writeAudio(it) }
+        if (progressed) maybeStartMuxer()
+        return progressed
+      }
+
+      fun checkStalled(progressed: Boolean) {
+        if (Thread.interrupted()) throw ResizeException("ENCODE_FAILED")
+        val now = SystemClock.uptimeMillis()
+        if (progressed) {
+          lastProgressAt = now
+        } else {
+          if (now - lastProgressAt > STALL_TIMEOUT_MS) throw ResizeException("ENCODE_FAILED")
+          Thread.sleep(2)
+        }
       }
 
       fun drainEncoder(): Boolean {
@@ -266,7 +300,9 @@ internal class ResizeEngine(private val context: Context) {
           val image = encoder!!.getInputImage(index)
           if (image != null) {
             FrameConvert.writeYuvToImage(frame, outW, outH, color.semiPlanar, image)
-            encoder!!.queueInputBuffer(index, 0, frame.size, heldPts, 0)
+            // The image can have row padding, so the used size can exceed width * height * 3 / 2.
+            val size = encoder!!.getInputBuffer(index)?.capacity() ?: frame.size
+            encoder!!.queueInputBuffer(index, 0, size, heldPts, 0)
           } else {
             val buffer = encoder!!.getInputBuffer(index) ?: throw ResizeException("ENCODE_FAILED")
             buffer.clear()
@@ -275,7 +311,7 @@ internal class ResizeEngine(private val context: Context) {
             encoder!!.queueInputBuffer(index, 0, frame.size, heldPts, 0)
           }
         } else {
-          encoder!!.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+          encoder!!.queueInputBuffer(index, 0, 0, heldPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         }
         heldFrame = null
         heldEos = false
@@ -314,12 +350,13 @@ internal class ResizeEngine(private val context: Context) {
         if (!decoderDone && heldFrame == null && !heldEos) {
           val outIndex = decoder!!.dequeueOutputBuffer(info, 0)
           if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-            decoderOutput = decoder!!.outputFormat
-            fullRange = isFullRange(decoderOutput)
             progressed = true
           } else if (outIndex >= 0) {
             progressed = true
-            if (info.size > 0) {
+            // MediaMuxer rejects negative timestamps, which edit lists can produce.
+            if (info.size > 0 && info.presentationTimeUs >= 0) {
+              val frameFormat = decoder!!.getOutputFormat(outIndex)
+              val fullRange = isFullRange(frameFormat)
               val image = decoder!!.getOutputImage(outIndex)
               val rgb = if (image != null) {
                 val converted = FrameConvert.imageToRgb(image, fullRange)
@@ -327,7 +364,7 @@ internal class ResizeEngine(private val context: Context) {
                 converted
               } else {
                 val raw = decoder!!.getOutputBuffer(outIndex) ?: throw ResizeException("DECODE_FAILED")
-                FrameConvert.bufferToRgb(raw, info.offset, info.size, decoderOutput, fullRange)
+                FrameConvert.bufferToRgb(raw, info.offset, info.size, frameFormat, fullRange)
               }
               val rotated = FrameConvert.rotateRgb(rgb.first, rgb.second, rgb.third, probe.rotation)
               val scaled = FrameConvert.scaleRgb(rotated.first, rotated.second, rotated.third, outW, outH)
@@ -345,39 +382,28 @@ internal class ResizeEngine(private val context: Context) {
           }
         }
 
-        audio?.let { pipe ->
-          val before = pipe.outputFormat
-          val sample = pipe.pull()
-          if (pipe.outputFormat !== before) {
-            maybeStartMuxer()
-            progressed = true
-          }
-          if (sample != null) {
-            writeAudio(sample)
-            progressed = true
-          }
-        }
+        // Keep audio near the video position so samples do not pile up in memory.
+        val pipe = audio
+        if (pipe != null && pipe.lastPts <= lastVideoPts + AUDIO_LEAD_US && pumpAudio()) progressed = true
 
-        if (!progressed) {
-          if (SystemClock.elapsedRealtime() - lastProgressAt > 60_000) throw ResizeException("ENCODE_FAILED")
-          Thread.sleep(2)
-        } else {
-          lastProgressAt = SystemClock.elapsedRealtime()
-        }
+        checkStalled(progressed)
       }
 
-      audio?.finish()?.forEach { writeAudio(it) }
+      while (audio?.done == false) checkStalled(pumpAudio())
+      if (framesOut == 0) throw ResizeException("DECODE_FAILED")
       maybeStartMuxer()
       if (!muxerStarted) throw ResizeException("ENCODE_FAILED")
-      // Samples pulled during finish() after the muxer started are written immediately.
-      // Samples pulled before start were queued in pendingAudio and flushed by maybeStartMuxer.
-      muxer!!.stop()
+      try {
+        muxer!!.stop()
+      } catch (error: IllegalStateException) {
+        throw ResizeException("WRITE_FAILED", error)
+      }
     } finally {
-      try { decoder?.stop() } catch (_: Exception) {}
-      try { decoder?.release() } catch (_: Exception) {}
-      try { encoder?.stop() } catch (_: Exception) {}
-      try { encoder?.release() } catch (_: Exception) {}
-      try { muxer?.release() } catch (_: Exception) {}
+      try { decoder?.stop() } catch (ignored: Exception) {}
+      try { decoder?.release() } catch (ignored: Exception) {}
+      try { encoder?.stop() } catch (ignored: Exception) {}
+      try { encoder?.release() } catch (ignored: Exception) {}
+      try { muxer?.release() } catch (ignored: Exception) {}
       audio?.release()
       videoExtractor.release()
     }
@@ -418,26 +444,32 @@ internal class ResizeEngine(private val context: Context) {
     return raw.toInt().coerceIn(200_000, 20_000_000)
   }
 
-  private fun encoderAvailable(format: String): Boolean {
-    val mime = when (format) {
-      "hevc" -> MediaFormat.MIMETYPE_VIDEO_HEVC
-      "webm" -> "video/x-vnd.on2.vp9"
-      else -> MediaFormat.MIMETYPE_VIDEO_AVC
-    }
-    if (findEncoder(mime) == null) return false
-    if (format == "webm" && findEncoder(MediaFormat.MIMETYPE_AUDIO_OPUS) == null) {
-      // Opus copy does not need an encoder. Encoding is checked later only when the source audio is not Opus.
-    }
-    return true
+  private fun videoMimeFor(format: String): String = when (format) {
+    "hevc" -> MediaFormat.MIMETYPE_VIDEO_HEVC
+    "webm" -> MediaFormat.MIMETYPE_VIDEO_VP9
+    else -> MediaFormat.MIMETYPE_VIDEO_AVC
   }
 
-  private fun findEncoder(mime: String): String? {
-    val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-    for (info in list.codecInfos) {
+  private fun createDecoder(mime: String): MediaCodec = try {
+    MediaCodec.createDecoderByType(mime)
+  } catch (error: Exception) {
+    throw ResizeException("DECODE_FAILED", error)
+  }
+
+  /**
+   * Returns the first encoder for [mime]. With a size, an encoder that supports that size wins,
+   * because hardware encoders often have a minimum size that software encoders do not.
+   */
+  private fun findEncoder(mime: String, width: Int = 0, height: Int = 0): String? {
+    var fallback: String? = null
+    for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
       if (!info.isEncoder) continue
-      if (info.supportedTypes.any { it.equals(mime, ignoreCase = true) }) return info.name
+      val type = info.supportedTypes.firstOrNull { it.equals(mime, ignoreCase = true) } ?: continue
+      if (width == 0 || height == 0) return info.name
+      if (info.getCapabilitiesForType(type).videoCapabilities?.isSizeSupported(width, height) == true) return info.name
+      if (fallback == null) fallback = info.name
     }
-    return null
+    return fallback
   }
 
   private fun codecMatches(kind: String, format: String): Boolean {
@@ -470,7 +502,7 @@ internal class ResizeEngine(private val context: Context) {
     if (format.containsKey(MediaFormat.KEY_ROTATION)) {
       return try {
         format.getInteger(MediaFormat.KEY_ROTATION)
-      } catch (_: Exception) {
+      } catch (ignored: Exception) {
         0
       }
     }
@@ -478,12 +510,10 @@ internal class ResizeEngine(private val context: Context) {
     return try {
       retriever.setDataSource(path)
       retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
       0
     } finally {
-      if (android.os.Build.VERSION.SDK_INT >= 29) {
-        retriever.release()
-      }
+      try { retriever.release() } catch (ignored: Exception) {}
     }
   }
 
@@ -491,10 +521,10 @@ internal class ResizeEngine(private val context: Context) {
     if (!format.containsKey(MediaFormat.KEY_FRAME_RATE)) return 30
     val fps = try {
       format.getInteger(MediaFormat.KEY_FRAME_RATE)
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
       try {
         format.getFloat(MediaFormat.KEY_FRAME_RATE).toInt()
-      } catch (_: Exception) {
+      } catch (ignored: Exception) {
         30
       }
     }
@@ -505,9 +535,21 @@ internal class ResizeEngine(private val context: Context) {
     if (!format.containsKey(MediaFormat.KEY_COLOR_RANGE)) return false
     return try {
       format.getInteger(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL
-    } catch (_: Exception) {
+    } catch (ignored: Exception) {
       false
     }
+  }
+
+  /**
+   * Tags the output with the source color standard. FrameConvert decodes and encodes with the same
+   * matrix, so the output keeps the source's YUV coding, always in limited range.
+   */
+  private fun withSourceColor(target: MediaFormat, source: MediaFormat): MediaFormat {
+    for (key in arrayOf(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.KEY_COLOR_TRANSFER)) {
+      if (source.containsKey(key)) target.setInteger(key, source.getInteger(key))
+    }
+    target.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+    return target
   }
 
   private fun snapRotation(value: Int): Int {
@@ -530,6 +572,8 @@ internal class ResizeEngine(private val context: Context) {
     if (value.startsWith("file://")) {
       value = value.removePrefix("file://")
       if (value.startsWith("localhost/")) value = value.removePrefix("localhost")
+      // File URLs are normally percent-encoded, but some callers only prepend "file://".
+      if (value.contains('%') && !File(value).exists()) value = Uri.decode(value)
     }
     if (value.isEmpty() || !value.startsWith("/")) throw ResizeException("INVALID_PATH")
     return value
@@ -573,220 +617,236 @@ internal class ResizeEngine(private val context: Context) {
    * Copies source audio when the output container already accepts that codec.
    * Otherwise decodes and re-encodes to AAC (MP4/HEVC) or Opus (WebM).
    */
-  private inner class AudioPipe(path: String, private val outFormat: String) {
+  private inner class AudioPipe(private val outFormat: String) {
     private val extractor = MediaExtractor()
     private var decoder: MediaCodec? = null
     private var encoder: MediaCodec? = null
-    private val copy: Boolean
-    var outputFormat: MediaFormat? = null
-      private set
+    private var copyBuffer: ByteBuffer? = null
+    private val targetMime =
+      if (outFormat == "webm") MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
+    private val info = MediaCodec.BufferInfo()
+
     private var inputDone = false
     private var decoderDone = false
-    private var encoderDone = false
-    private var extractorDone = false
-    private val info = MediaCodec.BufferInfo()
-    private var pendingPcm: ByteArray? = null
-    private var pendingOffset = 0
-    private var pendingPts = 0L
-    private var pendingEos = false
-    private var decoderEos = false
     private var encoderEosQueued = false
-    private val targetMime: String
-    private val sampleBytesHint: Int
 
-    init {
+    private var resampler: PcmResampler? = null
+    private var encoderRate = 0
+    private var frameBytes = 0
+    private var pcm: ByteArray? = null
+    private var pcmOffset = 0
+    private var pcmPts = 0L
+
+    var outputFormat: MediaFormat? = null
+      private set
+
+    /** Timestamp of the last sample handed to the muxer. */
+    var lastPts = 0L
+      private set
+
+    /** True once every audio sample has been emitted. */
+    var done = false
+      private set
+
+    fun open(path: String) {
       extractor.setDataSource(path)
       val track = firstTrack(extractor, "audio/") ?: throw ResizeException("DECODE_FAILED")
       extractor.selectTrack(track)
       val format = extractor.getTrackFormat(track)
       val mime = format.getString(MediaFormat.KEY_MIME) ?: throw ResizeException("DECODE_FAILED")
-      copy = (outFormat != "webm" && mime == MediaFormat.MIMETYPE_AUDIO_AAC) ||
-        (outFormat == "webm" && mime == MediaFormat.MIMETYPE_AUDIO_OPUS)
-      targetMime = if (outFormat == "webm") MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
-      val maxInput = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-        format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+      if (mime == targetMime) {
+        val maxInput = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+          format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE)
+        } else {
+          0
+        }
+        copyBuffer = ByteBuffer.allocateDirect(max(64 * 1024, maxInput))
+        outputFormat = format
+        return
+      }
+      if (findEncoder(targetMime) == null) throw ResizeException("UNSUPPORTED_FORMAT")
+      val created = createDecoder(mime)
+      decoder = created
+      created.configure(format, null, null, 0)
+      created.start()
+    }
+
+    /** Advances the pipe without blocking. Returns false when there was nothing to do. */
+    fun pump(sink: (Sample) -> Unit): Boolean {
+      if (done) return false
+      val buffer = copyBuffer
+      return if (buffer != null) pumpCopy(buffer, sink) else pumpTranscode(sink)
+    }
+
+    fun release() {
+      try { decoder?.stop() } catch (ignored: Exception) {}
+      try { decoder?.release() } catch (ignored: Exception) {}
+      try { encoder?.stop() } catch (ignored: Exception) {}
+      try { encoder?.release() } catch (ignored: Exception) {}
+      extractor.release()
+    }
+
+    private fun emit(sample: Sample, sink: (Sample) -> Unit) {
+      // MediaMuxer rejects negative timestamps, which AAC priming and edit lists can produce.
+      if (sample.info.presentationTimeUs < 0) return
+      lastPts = max(lastPts, sample.info.presentationTimeUs)
+      sink(sample)
+    }
+
+    private fun readSample(buffer: ByteBuffer): Int = try {
+      extractor.readSampleData(buffer, 0)
+    } catch (error: Exception) {
+      throw ResizeException("DECODE_FAILED", error)
+    }
+
+    private fun pumpCopy(buffer: ByteBuffer, sink: (Sample) -> Unit): Boolean {
+      buffer.clear()
+      val size = readSample(buffer)
+      if (size < 0) {
+        done = true
+        return true
+      }
+      val flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+        MediaCodec.BUFFER_FLAG_KEY_FRAME
       } else {
         0
       }
-      sampleBytesHint = max(64 * 1024, maxInput)
-      if (copy) {
-        outputFormat = format
-      } else {
-        if (findEncoder(targetMime) == null) throw ResizeException("UNSUPPORTED_FORMAT")
-        decoder = MediaCodec.createDecoderByType(mime)
-        decoder!!.configure(format, null, null, 0)
-        decoder!!.start()
-      }
+      info.set(0, size, extractor.sampleTime, flags)
+      buffer.position(0)
+      buffer.limit(size)
+      emit(copySample(buffer, info), sink)
+      extractor.advance()
+      return true
     }
 
-    private fun startEncoder(sampleRate: Int, channels: Int) {
-      if (encoder != null) return
-      if (channels < 1 || channels > 2 || sampleRate <= 0) throw ResizeException("UNSUPPORTED_FORMAT")
-      encoder = MediaCodec.createEncoderByType(targetMime)
-      val encodeFormat = MediaFormat.createAudioFormat(targetMime, sampleRate, channels)
+    private fun startEncoder(decoded: MediaFormat): MediaCodec {
+      val channels = decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+      val sampleRate = decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+      if (channels !in 1..2 || sampleRate <= 0) throw ResizeException("UNSUPPORTED_FORMAT")
+      // Opus encoders only accept these rates, so 44.1 kHz sources must be resampled.
+      encoderRate = if (targetMime == MediaFormat.MIMETYPE_AUDIO_OPUS && sampleRate !in OPUS_SAMPLE_RATES) {
+        48_000
+      } else {
+        sampleRate
+      }
+      if (encoderRate != sampleRate) resampler = PcmResampler(sampleRate, encoderRate, channels)
+      frameBytes = channels * 2
+
+      val created = MediaCodec.createEncoderByType(targetMime)
+      encoder = created
+      val encodeFormat = MediaFormat.createAudioFormat(targetMime, encoderRate, channels)
       encodeFormat.setInteger(MediaFormat.KEY_BIT_RATE, 64_000)
       if (targetMime == MediaFormat.MIMETYPE_AUDIO_AAC) {
         encodeFormat.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
       }
-      encoder!!.configure(encodeFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-      encoder!!.start()
+      created.configure(encodeFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+      created.start()
+      return created
     }
 
-    fun pull(): Sample? {
-      if (copy) {
-        if (extractorDone) return null
-        val buffer = ByteBuffer.allocate(sampleBytesHint)
-        val size = try {
-          extractor.readSampleData(buffer, 0)
-        } catch (_: Exception) {
-          throw ResizeException("DECODE_FAILED")
-        }
-        if (size < 0) {
-          extractorDone = true
-          return null
-        }
-        val sampleInfo = MediaCodec.BufferInfo()
-        val flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
-          MediaCodec.BUFFER_FLAG_KEY_FRAME
-        } else {
-          0
-        }
-        sampleInfo.set(0, size, extractor.sampleTime, flags)
-        buffer.position(0)
-        buffer.limit(size)
-        extractor.advance()
-        return Sample(buffer, sampleInfo)
+    private fun pumpTranscode(sink: (Sample) -> Unit): Boolean {
+      var progressed = drainEncoder(sink)
+      if (done) return true
+      if (feedEncoder()) progressed = true
+      if (pcm == null) {
+        if (feedDecoder()) progressed = true
+        if (drainDecoder()) progressed = true
       }
-      return pullTranscoded()
+      return progressed
     }
 
-    fun finish(): List<Sample> {
-      val out = ArrayList<Sample>()
-      val started = SystemClock.elapsedRealtime()
-      while (SystemClock.elapsedRealtime() - started < 60_000) {
-        val sample = pull()
-        if (sample != null) {
-          out.add(sample)
-          continue
-        }
-        if (copy && extractorDone) break
-        if (!copy && encoderDone) break
-        Thread.sleep(2)
+    private fun drainEncoder(sink: (Sample) -> Unit): Boolean {
+      val enc = encoder ?: return false
+      val index = enc.dequeueOutputBuffer(info, 0)
+      if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+        outputFormat = enc.outputFormat
+        return true
       }
-      if (copy && !extractorDone) throw ResizeException("DECODE_FAILED")
-      if (!copy && !encoderDone) throw ResizeException("ENCODE_FAILED")
-      return out
+      if (index < 0) return false
+      val encoded = enc.getOutputBuffer(index)
+      if (encoded != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+        emit(copySample(encoded, info), sink)
+      }
+      val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+      enc.releaseOutputBuffer(index, false)
+      if (eos) done = true
+      return true
     }
 
-    fun release() {
-      try { decoder?.stop() } catch (_: Exception) {}
-      try { decoder?.release() } catch (_: Exception) {}
-      try { encoder?.stop() } catch (_: Exception) {}
-      try { encoder?.release() } catch (_: Exception) {}
-      extractor.release()
+    private fun feedEncoder(): Boolean {
+      val enc = encoder ?: return false
+      val data = pcm
+      if (data == null && (!decoderDone || encoderEosQueued)) return false
+      val index = enc.dequeueInputBuffer(0)
+      if (index < 0) return false
+      if (data == null) {
+        enc.queueInputBuffer(index, 0, 0, pcmPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        encoderEosQueued = true
+        return true
+      }
+      val buffer = enc.getInputBuffer(index) ?: throw ResizeException("ENCODE_FAILED")
+      buffer.clear()
+      val room = min(buffer.remaining(), data.size - pcmOffset)
+      val chunk = room - room % frameBytes
+      if (chunk <= 0) throw ResizeException("ENCODE_FAILED")
+      buffer.put(data, pcmOffset, chunk)
+      enc.queueInputBuffer(index, 0, chunk, pcmPts, 0)
+      pcmOffset += chunk
+      pcmPts += (chunk / frameBytes) * 1_000_000L / encoderRate
+      if (data.size - pcmOffset < frameBytes) pcm = null
+      return true
     }
 
-    private fun pullTranscoded(): Sample? {
-      if (encoderDone) return null
+    private fun feedDecoder(): Boolean {
+      if (inputDone) return false
       val dec = decoder!!
-      val enc = encoder
-
-      if (enc != null) {
-        val encIndex = enc.dequeueOutputBuffer(info, 0)
-        if (encIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-          outputFormat = enc.outputFormat
-        } else if (encIndex >= 0) {
-          val encoded = enc.getOutputBuffer(encIndex)
-          var sample: Sample? = null
-          if (encoded != null && info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-            sample = copySample(encoded, info)
-          }
-          val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-          enc.releaseOutputBuffer(encIndex, false)
-          if (eos) encoderDone = true
-          if (sample != null) return sample
-        }
+      val index = dec.dequeueInputBuffer(0)
+      if (index < 0) return false
+      val buffer = dec.getInputBuffer(index) ?: throw ResizeException("DECODE_FAILED")
+      val size = readSample(buffer)
+      if (size < 0) {
+        dec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        inputDone = true
+      } else {
+        dec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+        extractor.advance()
       }
-
-      if (decoderEos && pendingPcm == null && !encoderEosQueued) pendingEos = true
-      if (enc != null && (pendingPcm != null || pendingEos)) {
-        val inIndex = enc.dequeueInputBuffer(0)
-        if (inIndex >= 0) {
-          val buffer = enc.getInputBuffer(inIndex) ?: throw ResizeException("ENCODE_FAILED")
-          buffer.clear()
-          val pcm = pendingPcm
-          val eos = pendingEos && pcm == null
-          if (pcm != null) {
-            val chunk = min(buffer.remaining(), pcm.size - pendingOffset)
-            if (chunk <= 0) throw ResizeException("ENCODE_FAILED")
-            buffer.put(pcm, pendingOffset, chunk)
-            enc.queueInputBuffer(inIndex, 0, chunk, pendingPts, 0)
-            pendingOffset += chunk
-            if (pendingOffset >= pcm.size) {
-              pendingPcm = null
-              pendingOffset = 0
-            }
-          } else {
-            enc.queueInputBuffer(inIndex, 0, 0, pendingPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            pendingEos = false
-            encoderEosQueued = true
-          }
-        }
-      }
-
-      if (!inputDone && pendingPcm == null && !pendingEos) {
-        val inIndex = dec.dequeueInputBuffer(0)
-        if (inIndex >= 0) {
-          val buffer = dec.getInputBuffer(inIndex) ?: throw ResizeException("DECODE_FAILED")
-          val size = try {
-            extractor.readSampleData(buffer, 0)
-          } catch (_: Exception) {
-            throw ResizeException("DECODE_FAILED")
-          }
-          if (size < 0) {
-            dec.queueInputBuffer(inIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            inputDone = true
-          } else {
-            dec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
-            extractor.advance()
-          }
-        }
-      }
-
-      if (!decoderDone && pendingPcm == null && !pendingEos) {
-        val outIndex = dec.dequeueOutputBuffer(info, 0)
-        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-          val decoded = dec.outputFormat
-          val channels = if (decoded.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
-          val sampleRate = if (decoded.containsKey(MediaFormat.KEY_SAMPLE_RATE)) decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 44_100
-          startEncoder(sampleRate, channels)
-        } else if (outIndex >= 0) {
-          if (encoder == null) {
-            val decoded = dec.outputFormat
-            val channels = if (decoded.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) decoded.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
-            val sampleRate = if (decoded.containsKey(MediaFormat.KEY_SAMPLE_RATE)) decoded.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 44_100
-            startEncoder(sampleRate, channels)
-          }
-          if (info.size > 0) {
-            val pcm = dec.getOutputBuffer(outIndex)
-            if (pcm != null) {
-              val bytes = ByteArray(info.size)
-              pcm.position(info.offset)
-              pcm.get(bytes)
-              pendingPcm = bytes
-              pendingOffset = 0
-              pendingPts = info.presentationTimeUs
-            }
-          }
-          val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
-          dec.releaseOutputBuffer(outIndex, false)
-          if (eos) {
-            decoderDone = true
-            decoderEos = true
-          }
-        }
-      }
-      return null
+      return true
     }
+
+    private fun drainDecoder(): Boolean {
+      if (decoderDone) return false
+      val dec = decoder!!
+      val index = dec.dequeueOutputBuffer(info, 0)
+      if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) return true
+      if (index < 0) return false
+      val raw = dec.getOutputBuffer(index)
+      if (raw != null && info.size > 0) {
+        if (encoder == null) startEncoder(dec.getOutputFormat(index))
+        val bytes = ByteArray(info.size)
+        raw.position(info.offset)
+        raw.get(bytes)
+        val converted = resampler?.process(bytes) ?: bytes
+        if (converted.size >= frameBytes) {
+          pcm = converted
+          pcmOffset = 0
+          pcmPts = info.presentationTimeUs
+        }
+      }
+      val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+      dec.releaseOutputBuffer(index, false)
+      if (eos) {
+        decoderDone = true
+        // Nothing was decoded, so there is no encoder to drain.
+        if (encoder == null) done = true
+      }
+      return true
+    }
+  }
+
+  private companion object {
+    const val STALL_TIMEOUT_MS = 60_000L
+    const val AUDIO_LEAD_US = 1_000_000L
+    val OPUS_SAMPLE_RATES = setOf(8_000, 12_000, 16_000, 24_000, 48_000)
   }
 }

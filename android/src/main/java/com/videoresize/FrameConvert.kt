@@ -8,6 +8,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal object FrameConvert {
+  // ImageFormat.YCBCR_P010, which was added in API 31.
+  private const val FORMAT_P010 = 54
+
   fun imageToRgb(image: Image, fullRange: Boolean): Triple<ByteArray, Int, Int> {
     val crop = image.cropRect
     val width = crop.width()
@@ -16,6 +19,8 @@ internal object FrameConvert {
 
     val yPlane = image.planes[0]
     val chroma = chromaPlanes(image)
+    // 10-bit decoders return little-endian 16-bit samples; the high byte is the 8-bit value.
+    val high = if (image.format == FORMAT_P010) 1 else 0
     val rgb = ByteArray(width * height * 3)
 
     for (row in 0 until height) {
@@ -23,10 +28,10 @@ internal object FrameConvert {
       val srcUv = srcY / 2
       for (col in 0 until width) {
         val srcX = crop.left + col
-        val y = yPlane.buffer.get(srcY * yPlane.rowStride + srcX * yPlane.pixelStride).toInt() and 0xff
+        val y = yPlane.buffer.get(srcY * yPlane.rowStride + srcX * yPlane.pixelStride + high).toInt() and 0xff
         val uvX = srcX / 2
-        val u = chroma.u.get(srcUv * chroma.uRow + uvX * chroma.uPixel).toInt() and 0xff
-        val v = chroma.v.get(srcUv * chroma.vRow + uvX * chroma.vPixel).toInt() and 0xff
+        val u = chroma.u.get(srcUv * chroma.uRow + uvX * chroma.uPixel + high).toInt() and 0xff
+        val v = chroma.v.get(srcUv * chroma.vRow + uvX * chroma.vPixel + high).toInt() and 0xff
         writeRgb(rgb, (row * width + col) * 3, y, u, v, fullRange)
       }
     }
@@ -40,11 +45,18 @@ internal object FrameConvert {
     format: MediaFormat,
     fullRange: Boolean,
   ): Triple<ByteArray, Int, Int> {
-    val width = format.getInteger(MediaFormat.KEY_WIDTH)
-    val height = format.getInteger(MediaFormat.KEY_HEIGHT)
+    fun value(key: String, default: Int) = if (format.containsKey(key)) format.getInteger(key) else default
+    val codedWidth = format.getInteger(MediaFormat.KEY_WIDTH)
+    val codedHeight = format.getInteger(MediaFormat.KEY_HEIGHT)
+    // MediaFormat.KEY_CROP_* constants need API 33, but the keys themselves are older.
+    val left = value("crop-left", 0)
+    val top = value("crop-top", 0)
+    val width = value("crop-right", codedWidth - 1) - left + 1
+    val height = value("crop-bottom", codedHeight - 1) - top + 1
     if (width <= 0 || height <= 0 || size <= 0) throw ResizeException("DECODE_FAILED")
-    val stride = if (format.containsKey(MediaFormat.KEY_STRIDE)) format.getInteger(MediaFormat.KEY_STRIDE) else width
-    val slice = if (format.containsKey(MediaFormat.KEY_SLICE_HEIGHT)) format.getInteger(MediaFormat.KEY_SLICE_HEIGHT) else height
+    // Some codecs report 0 for these.
+    val stride = max(codedWidth, value(MediaFormat.KEY_STRIDE, 0))
+    val slice = max(codedHeight, value(MediaFormat.KEY_SLICE_HEIGHT, 0))
     val color = if (format.containsKey(MediaFormat.KEY_COLOR_FORMAT)) {
       format.getInteger(MediaFormat.KEY_COLOR_FORMAT)
     } else {
@@ -60,15 +72,14 @@ internal object FrameConvert {
     val rgb = ByteArray(width * height * 3)
     val planar = color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ||
       color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420PackedPlanar
-    val nv21 = color == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420PackedSemiPlanar
 
     for (row in 0 until height) {
       for (col in 0 until width) {
-        val yIndex = row * stride + col
+        val yIndex = (top + row) * stride + left + col
         if (yIndex >= data.size) throw ResizeException("DECODE_FAILED")
         val y = data[yIndex].toInt() and 0xff
-        val uvRow = row / 2
-        val uvCol = col / 2
+        val uvRow = (top + row) / 2
+        val uvCol = (left + col) / 2
         val u: Int
         val v: Int
         if (planar) {
@@ -82,13 +93,8 @@ internal object FrameConvert {
         } else {
           val uvIndex = ySize + uvRow * stride + uvCol * 2
           if (uvIndex + 1 >= data.size) throw ResizeException("DECODE_FAILED")
-          if (nv21) {
-            v = data[uvIndex].toInt() and 0xff
-            u = data[uvIndex + 1].toInt() and 0xff
-          } else {
-            u = data[uvIndex].toInt() and 0xff
-            v = data[uvIndex + 1].toInt() and 0xff
-          }
+          u = data[uvIndex].toInt() and 0xff
+          v = data[uvIndex + 1].toInt() and 0xff
         }
         writeRgb(rgb, (row * width + col) * 3, y, u, v, fullRange)
       }
@@ -209,7 +215,6 @@ internal object FrameConvert {
   }
 
   fun writeYuvToImage(yuv: ByteArray, width: Int, height: Int, semiPlanar: Boolean, image: Image) {
-    if (image.planes.size < 2) throw ResizeException("ENCODE_FAILED")
     val yPlane = image.planes[0]
     for (row in 0 until height) {
       for (col in 0 until width) {
@@ -247,23 +252,11 @@ internal object FrameConvert {
   )
 
   private fun chromaPlanes(image: Image): Chroma {
-    if (image.planes.size >= 3) {
-      val u = image.planes[1]
-      val v = image.planes[2]
-      return Chroma(u.buffer, v.buffer, u.rowStride, v.rowStride, u.pixelStride, v.pixelStride)
-    }
-    if (image.planes.size == 2) {
-      val uv = image.planes[1]
-      val buffer = uv.buffer
-      val u = buffer.duplicate()
-      val v = buffer.duplicate()
-      // NV12 stores U then V. A pixel stride of 2 is the interleaved layout.
-      if (uv.pixelStride >= 2) {
-        v.position(min(buffer.limit(), buffer.position() + 1))
-      }
-      return Chroma(u, v, uv.rowStride, uv.rowStride, uv.pixelStride, uv.pixelStride)
-    }
-    throw ResizeException("DECODE_FAILED")
+    // YUV_420_888 and YCBCR_P010 images always have three planes.
+    if (image.planes.size < 3) throw ResizeException("DECODE_FAILED")
+    val u = image.planes[1]
+    val v = image.planes[2]
+    return Chroma(u.buffer, v.buffer, u.rowStride, v.rowStride, u.pixelStride, v.pixelStride)
   }
 
   private fun writeRgb(rgb: ByteArray, offset: Int, y: Int, u: Int, v: Int, fullRange: Boolean) {

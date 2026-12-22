@@ -6,6 +6,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class VideoResizeModule(reactContext: ReactApplicationContext) :
   NativeVideoResizeSpec(reactContext) {
@@ -18,7 +19,7 @@ class VideoResizeModule(reactContext: ReactApplicationContext) :
     val format = if (options.hasKey("format") && !options.isNull("format")) options.getString("format") else null
     val quality = if (options.hasKey("quality") && !options.isNull("quality")) options.getDouble("quality") else null
 
-    executor.execute {
+    val job = Runnable {
       try {
         val result = ResizeEngine(reactApplicationContext).resize(
           path = path,
@@ -35,14 +36,27 @@ class VideoResizeModule(reactContext: ReactApplicationContext) :
         map.putString("status", result.status)
         promise.resolve(map)
       } catch (error: ResizeException) {
-        promise.reject(error.code, error.code)
-      } catch (_: Exception) {
-        promise.reject("ENCODE_FAILED", "ENCODE_FAILED")
+        promise.reject(error.code, error.code, error)
+      } catch (error: Throwable) {
+        // Includes OutOfMemoryError, which would otherwise crash the app from the worker thread.
+        promise.reject("ENCODE_FAILED", "ENCODE_FAILED", error)
       }
+    }
+    try {
+      executor.execute(job)
+    } catch (error: RejectedExecutionException) {
+      promise.reject("ENCODE_FAILED", "ENCODE_FAILED", error)
     }
   }
 
+  override fun invalidate() {
+    // Interrupts the running job, which then releases its codecs and deletes its partial output.
+    executor.shutdownNow()
+    super.invalidate()
+  }
+
   private fun emitProgress(jobId: String, progress: Double) {
+    if (mEventEmitterCallback == null) return
     val payload = Arguments.createMap()
     payload.putString("jobId", jobId)
     payload.putDouble("progress", progress)

@@ -21,6 +21,8 @@
                    quality:quality
                 onProgress:^(double progress) {
                   dispatch_async(dispatch_get_main_queue(), ^{
+                    // Empty until the JS runtime installs its emitter; calling it then would throw.
+                    if (!self->_eventEmitterCallback) return;
                     [self emitOnProgress:@{@"jobId": jobId ?: @"", @"progress": @(progress)}];
                   });
                 }

@@ -17,13 +17,14 @@ class VideoResizePackage : BaseReactPackage() {
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
     mapOf(
+      // Positional arguments: the parameter names differ between React Native versions.
       VideoResizeModule.NAME to ReactModuleInfo(
-        name = VideoResizeModule.NAME,
-        className = VideoResizeModule.NAME,
-        canOverrideExistingModule = false,
-        needsEagerInit = false,
-        isCxxModule = false,
-        isTurboModule = true
+        VideoResizeModule.NAME,
+        VideoResizeModule.NAME,
+        false, // canOverrideExistingModule
+        false, // needsEagerInit
+        false, // isCxxModule
+        true, // isTurboModule
       )
     )
   }

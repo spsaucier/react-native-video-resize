@@ -2,14 +2,12 @@
 
 Off-thread video resize and convert for React Native. This package sits beside [react-native-compressor](https://github.com/numandev1/react-native-compressor). It does not depend on that library, and it does not replace `Video.compress`.
 
-`Video.resizeFile` reads a local H.264 or HEVC MP4, or a VP9 WebM, writes an upright copy, and leaves the source file unchanged.
+`Video.resizeFile` reads a local H.264 or HEVC MP4 or MOV, or a VP9 WebM, writes an upright copy, and leaves the source file unchanged.
 
 ## Install
 
-The source repository is [https://github.com/spsaucier/react-native-video-resize](https://github.com/spsaucier/react-native-video-resize). From an app:
-
 ```sh
-yarn add git+https://github.com/spsaucier/react-native-video-resize.git
+npm install react-native-video-resize
 cd ios && pod install
 ```
 
@@ -28,13 +26,13 @@ const result = await Video.resizeFile(
   },
 );
 
-// result.path    absolute path of the output, or the original path when status is "unchanged"
+// result.path    absolute path of the output, or the path you passed when status is "unchanged"
 // result.width   display width of the returned video
 // result.height  display height of the returned video
 // result.status  "resized" | "converted" | "unchanged"
 ```
 
-`file://` URLs are accepted. The path must resolve to an absolute filesystem path.
+`file://` URLs are accepted, including percent-encoded ones. The path must resolve to an absolute filesystem path. Other URL schemes, such as `content://` and `ph://`, reject with `INVALID_PATH`.
 
 ### Options
 
@@ -45,19 +43,19 @@ const result = await Video.resizeFile(
 | `format` | no | `"mp4"` | `"mp4"` writes H.264 MP4, `"hevc"` writes HEVC MP4, `"webm"` writes VP9 WebM. |
 | `quality` | no | `90` | Integer from 1 to 100. Higher keeps more detail. |
 
-The progress callback receives a number from 0 to 1. The final successful call reports `1`.
+The progress callback receives a number from 0 to 1. A successful job ends with `1`.
 
 ### Result status
 
 - `unchanged`: the display size already fits, the frame is already upright, and the codec already matches `format`. The original path is returned and no new file is written.
-- `resized`: a new file was written and at least one output side is smaller than the upright source.
+- `resized`: a new file was written and at least one output side differs from the upright source. This includes odd dimensions rounded down to even.
 - `converted`: a new file was written at the same display size, because rotation was baked in or the codec or container changed.
 
 Output dimensions are the upright size, scaled down to fit inside `maxWidth` by `maxHeight`, then floored to even pixels. Rotation metadata is applied to the pixels, and the output carries no rotation transform.
 
 ## Errors
 
-Failures reject with an `Error` whose `message` and `code` are one of:
+Failures reject with a `ResizeFileError` whose `message` and `code` are one of:
 
 `INVALID_OPTIONS`, `INVALID_PATH`, `FILE_NOT_FOUND`, `UNSUPPORTED_FORMAT`, `UNSUPPORTED_PLATFORM`, `DECODE_FAILED`, `ENCODE_FAILED`, `WRITE_FAILED`.
 
@@ -74,20 +72,14 @@ AAC audio is copied into MP4 and HEVC output when the source audio is already AA
 
 The caller owns the output file and should delete it when it is no longer needed.
 
-## What this package adds
+## Behavior and limits
 
-The reference implementation decoded and encoded with FFmpeg on a host build. Device builds of that reference rejected every call with `UNSUPPORTED_PLATFORM`. This package keeps the `Video.resizeFile` API and result rules, and adds the device backends:
-
-- iOS transcoding with AVFoundation and VideoToolbox.
-- Android transcoding with MediaExtractor, MediaCodec, and MediaMuxer.
-- Background serial execution, cache or temporary output paths, and encoder availability checks.
-
-## Differences from the reference
-
-- `quality` maps to an encoder bitrate. The reference mapped it to an FFmpeg CRF value.
-- iOS cannot encode VP9 or write WebM, so `format: "webm"` rejects with `UNSUPPORTED_FORMAT` on iOS.
-- Android `MediaMuxer` does not write a creation-time tag. iOS copies the source creation date when the file has one.
-- Jobs run one at a time on a background queue. A job that makes no codec progress for 60 seconds fails with `ENCODE_FAILED`.
+- `quality` maps to an average encoder bitrate between 200 kbps and 20 Mbps, based on output size and frame rate.
+- Jobs run one at a time. A job that makes no codec progress for about 60 seconds fails with `ENCODE_FAILED`. There is no cancel call.
+- Android converts frames on the CPU, so large videos take noticeably longer than on iOS.
+- When Android re-encodes audio, sources with more than two channels reject with `UNSUPPORTED_FORMAT`. iOS mixes them down to stereo.
+- HDR video is written as 8-bit and is not tone mapped by this package.
+- Android `MediaMuxer` does not write a source creation date.
 
 ## Differences from react-native-compressor
 

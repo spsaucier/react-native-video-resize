@@ -2,7 +2,14 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <VideoToolbox/VideoToolbox.h>
-#import <math.h>
+#import <atomic>
+#import <climits>
+#import <cmath>
+#import <memory>
+
+// A job with no sample progress for this many one-second polls is abandoned. Polls are counted
+// instead of wall time so that app suspension does not look like a stall.
+static const int kResizeStallPolls = 60;
 
 static NSString *ResizeNormalizePath(NSString *path, NSString **errorCode) {
   if (path.length == 0) {
@@ -15,6 +22,10 @@ static NSString *ResizeNormalizePath(NSString *path, NSString **errorCode) {
     if ([value hasPrefix:@"localhost/"]) {
       value = [value substringFromIndex:9];
     }
+    // File URLs are normally percent-encoded, but some callers only prepend "file://".
+    if ([value containsString:@"%"] && ![[NSFileManager defaultManager] fileExistsAtPath:value]) {
+      value = value.stringByRemovingPercentEncoding ?: value;
+    }
   }
   if (value.length == 0 || ![value hasPrefix:@"/"]) {
     *errorCode = @"INVALID_PATH";
@@ -24,7 +35,7 @@ static NSString *ResizeNormalizePath(NSString *path, NSString **errorCode) {
 }
 
 static BOOL ResizeFiniteInteger(double value) {
-  return isfinite(value) && value == trunc(value);
+  return std::isfinite(value) && value == std::trunc(value);
 }
 
 static int ResizeEvenFloor(double value) {
@@ -142,6 +153,12 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
   return (int)raw;
 }
 
+static NSString *ResizeWriterErrorCode(AVAssetWriter *writer) {
+  NSError *error = writer.error;
+  BOOL diskFull = [error.domain isEqualToString:AVFoundationErrorDomain] && error.code == AVErrorDiskFull;
+  return diskFull ? @"WRITE_FAILED" : @"ENCODE_FAILED";
+}
+
 @implementation ResizeEngine
 
 + (dispatch_queue_t)workQueue {
@@ -172,12 +189,11 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
                                quality:quality
                             onProgress:onProgress
                              errorCode:&errorCode];
-      void (^finish)(void) = ^{
+      // Progress events also go through the main queue, so the last one arrives before the result.
+      dispatch_async(dispatch_get_main_queue(), ^{
         if (result) resolve(result);
         else reject(errorCode ?: @"ENCODE_FAILED");
-      };
-      if ([NSThread isMainThread]) finish();
-      else dispatch_async(dispatch_get_main_queue(), finish);
+      });
     }
   });
 }
@@ -254,8 +270,8 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
   BOOL swap = rotation == 90 || rotation == 270;
   int displayW = swap ? storedH : storedW;
   int displayH = swap ? storedW : storedH;
-  int maxW = (int)maxWidth;
-  int maxH = (int)maxHeight;
+  int maxW = (int)MIN(maxWidth, (double)INT_MAX);
+  int maxH = (int)MIN(maxHeight, (double)INT_MAX);
 
   if (displayW <= maxW && displayH <= maxH && rotation == 0 && ResizeSameCodec(kind, outFormat)) {
     if (onProgress) onProgress(1.0);
@@ -272,19 +288,24 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
   int outH = ResizeEvenFloor(displayH * scale);
   NSString *status = (outW != displayW || outH != displayH) ? @"resized" : @"converted";
 
-  NSString *ext = [outFormat isEqualToString:@"webm"] ? @"webm" : @"mp4";
   NSString *outPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
-                       [NSString stringWithFormat:@"video-resize-%@.%@", NSUUID.UUID.UUIDString, ext]];
+                       [NSString stringWithFormat:@"video-resize-%@.mp4", NSUUID.UUID.UUIDString]];
 
-  BOOL ok = [self transcodeAsset:asset
-                      videoTrack:videoTrack
-                            outW:outW
-                            outH:outH
-                       outFormat:outFormat
-                         quality:qualityInt
-                         outPath:outPath
-                      onProgress:onProgress
-                       errorCode:errorCode];
+  BOOL ok = NO;
+  @try {
+    ok = [self transcodeAsset:asset
+                   videoTrack:videoTrack
+                         outW:outW
+                         outH:outH
+                    outFormat:outFormat
+                      quality:qualityInt
+                      outPath:outPath
+                   onProgress:onProgress
+                    errorCode:errorCode];
+  } @catch (NSException *exception) {
+    // AVFoundation raises for settings the device rejects, which would otherwise crash the app.
+    *errorCode = @"ENCODE_FAILED";
+  }
   if (!ok) {
     [[NSFileManager defaultManager] removeItemAtPath:outPath error:nil];
     return nil;
@@ -321,6 +342,8 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
   AVMutableVideoComposition *composition = [AVMutableVideoComposition videoComposition];
   composition.renderSize = CGSizeMake(outW, outH);
   composition.frameDuration = CMTimeMake(1, (int32_t)lrint(fps));
+  // Keep the source frame timing instead of resampling to a constant rate.
+  composition.sourceTrackIDForFrameTiming = videoTrack.trackID;
 
   AVMutableVideoCompositionInstruction *instruction = [AVMutableVideoCompositionInstruction videoCompositionInstruction];
   instruction.timeRange = CMTimeRangeMake(kCMTimeZero, asset.duration);
@@ -329,10 +352,12 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
 
   CGAffineTransform transform = videoTrack.preferredTransform;
   CGRect rect = CGRectApplyAffineTransform(CGRectMake(0, 0, videoTrack.naturalSize.width, videoTrack.naturalSize.height), transform);
-  transform = CGAffineTransformTranslate(transform, -rect.origin.x, -rect.origin.y);
   CGFloat displayW = fabs(rect.size.width);
   CGFloat displayH = fabs(rect.size.height);
-  transform = CGAffineTransformScale(transform, outW / displayW, outH / displayH);
+  // Move and scale in display space, after the source rotation. CGAffineTransformTranslate and
+  // CGAffineTransformScale would apply before it and push rotated video out of frame.
+  transform = CGAffineTransformConcat(transform, CGAffineTransformMakeTranslation(-rect.origin.x, -rect.origin.y));
+  transform = CGAffineTransformConcat(transform, CGAffineTransformMakeScale(outW / displayW, outH / displayH));
   [layer setTransform:transform atTime:kCMTimeZero];
   instruction.layerInstructions = @[layer];
   composition.instructions = @[instruction];
@@ -449,12 +474,15 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
     return NO;
   }
   if (![writer startWriting]) {
+    [reader cancelReading];
     *errorCode = @"WRITE_FAILED";
     return NO;
   }
   [writer startSessionAtSourceTime:kCMTimeZero];
 
   dispatch_group_t group = dispatch_group_create();
+  // Heap-allocated because the wait loop below reads it while the sample queues write it.
+  auto activity = std::make_shared<std::atomic<int>>(0);
   dispatch_queue_t videoQueue = dispatch_queue_create("com.videoresize.video", DISPATCH_QUEUE_SERIAL);
   __block BOOL videoFailed = NO;
   __block int frames = 0;
@@ -465,64 +493,104 @@ static int ResizeBitrate(int width, int height, int quality, NSString *format, f
   __block BOOL videoFinished = NO;
   [videoInput requestMediaDataWhenReadyOnQueue:videoQueue usingBlock:^{
     while (videoInput.readyForMoreMediaData) {
-      if (videoFinished) return;
-      CMSampleBufferRef sample = [videoOutput copyNextSampleBuffer];
-      if (!sample) {
-        videoFinished = YES;
-        [videoInput markAsFinished];
-        dispatch_group_leave(group);
-        return;
-      }
-      if (![videoInput appendSampleBuffer:sample]) {
+      @autoreleasepool {
+        if (videoFinished) return;
+        CMSampleBufferRef sample = [videoOutput copyNextSampleBuffer];
+        if (!sample) {
+          videoFinished = YES;
+          [videoInput markAsFinished];
+          dispatch_group_leave(group);
+          return;
+        }
+        if (![videoInput appendSampleBuffer:sample]) {
+          CFRelease(sample);
+          videoFailed = YES;
+          videoFinished = YES;
+          [videoInput markAsFinished];
+          dispatch_group_leave(group);
+          return;
+        }
         CFRelease(sample);
-        videoFailed = YES;
-        videoFinished = YES;
-        [videoInput markAsFinished];
-        dispatch_group_leave(group);
-        return;
-      }
-      CFRelease(sample);
-      frames += 1;
-      if (onProgress) {
-        double progress = MIN(0.999, (double)frames / (double)MAX(expected, frames));
-        onProgress(progress);
+        frames += 1;
+        activity->fetch_add(1);
+        if (onProgress) {
+          double progress = MIN(0.999, (double)frames / (double)MAX(expected, frames));
+          onProgress(progress);
+        }
       }
     }
   }];
 
+  dispatch_queue_t audioQueue = dispatch_queue_create("com.videoresize.audio", DISPATCH_QUEUE_SERIAL);
   __block BOOL audioFailed = NO;
+  __block BOOL audioFinished = audioInput == nil;
   if (audioInput) {
-    dispatch_queue_t audioQueue = dispatch_queue_create("com.videoresize.audio", DISPATCH_QUEUE_SERIAL);
     dispatch_group_enter(group);
-    __block BOOL audioFinished = NO;
     [audioInput requestMediaDataWhenReadyOnQueue:audioQueue usingBlock:^{
       while (audioInput.readyForMoreMediaData) {
-        if (audioFinished) return;
-        CMSampleBufferRef sample = [audioOutput copyNextSampleBuffer];
-        if (!sample) {
-          audioFinished = YES;
-          [audioInput markAsFinished];
-          dispatch_group_leave(group);
-          return;
-        }
-        if (![audioInput appendSampleBuffer:sample]) {
+        @autoreleasepool {
+          if (audioFinished) return;
+          CMSampleBufferRef sample = [audioOutput copyNextSampleBuffer];
+          if (!sample) {
+            audioFinished = YES;
+            [audioInput markAsFinished];
+            dispatch_group_leave(group);
+            return;
+          }
+          if (![audioInput appendSampleBuffer:sample]) {
+            CFRelease(sample);
+            audioFailed = YES;
+            audioFinished = YES;
+            [audioInput markAsFinished];
+            dispatch_group_leave(group);
+            return;
+          }
           CFRelease(sample);
-          audioFailed = YES;
-          audioFinished = YES;
-          [audioInput markAsFinished];
-          dispatch_group_leave(group);
-          return;
+          activity->fetch_add(1);
         }
-        CFRelease(sample);
       }
     }];
   }
 
-  dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+  // A failed writer stops asking for data, so waiting on the group alone could block forever.
+  BOOL aborted = NO;
+  int lastActivity = 0;
+  int idlePolls = 0;
+  while (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0) {
+    int current = activity->load();
+    idlePolls = current == lastActivity ? idlePolls + 1 : 0;
+    lastActivity = current;
+    if (writer.status == AVAssetWriterStatusFailed || idlePolls >= kResizeStallPolls) {
+      aborted = YES;
+      break;
+    }
+  }
 
-  if (videoFailed || audioFailed || reader.status == AVAssetReaderStatusFailed) {
+  if (aborted) {
+    // Stop each input on its own queue so no block touches the reader or writer afterwards.
+    dispatch_async(videoQueue, ^{
+      if (videoFinished) return;
+      videoFinished = YES;
+      dispatch_group_leave(group);
+    });
+    dispatch_async(audioQueue, ^{
+      if (audioFinished) return;
+      audioFinished = YES;
+      dispatch_group_leave(group);
+    });
+    BOOL stopped = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0;
+    *errorCode = ResizeWriterErrorCode(writer);
+    // cancelReading must not run while a queue is still inside copyNextSampleBuffer.
+    if (stopped) [reader cancelReading];
     [writer cancelWriting];
-    *errorCode = reader.status == AVAssetReaderStatusFailed ? @"DECODE_FAILED" : @"ENCODE_FAILED";
+    return NO;
+  }
+
+  if (videoFailed || audioFailed || frames == 0 || reader.status == AVAssetReaderStatusFailed) {
+    BOOL decodeFailed = reader.status == AVAssetReaderStatusFailed || (frames == 0 && !videoFailed && !audioFailed);
+    *errorCode = decodeFailed ? @"DECODE_FAILED" : ResizeWriterErrorCode(writer);
+    [reader cancelReading];
+    [writer cancelWriting];
     return NO;
   }
 
